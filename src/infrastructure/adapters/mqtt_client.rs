@@ -19,6 +19,10 @@ use crate::{
 const MQTT_OUTBOX_DEPTH: usize = 4;
 const MQTT_MAX_TOPICS: usize = 8;
 const MQTT_BUF_SIZE: usize = 2048;
+const MQTT_CONNECTING_TIMEOUT: Duration = Duration::from_secs(15);
+const MQTT_KEEP_ALIVE: Duration = Duration::from_secs(15);
+const MQTT_RECONNECT_TIMEOUT: Duration = Duration::from_secs(1);
+const MQTT_SOCKET_TIMEOUT: Duration = Duration::from_secs(15);
 
 static PUBLISH_CHANNEL: PublishRequestChannel<'static, MQTT_OUTBOX_DEPTH> =
     Channel::new();
@@ -60,8 +64,8 @@ pub async fn mqtt_client_task(
         .await
         {
             #[cfg(feature = "log")]
-            println!("mqtt: connection lost, reconnecting in 2s...");
-            embassy_time::Timer::after(Duration::from_secs(2)).await;
+            println!("mqtt: connection lost, reconnecting in 1s...");
+            embassy_time::Timer::after(MQTT_RECONNECT_TIMEOUT).await;
         }
     }
 }
@@ -75,7 +79,7 @@ async fn run_mqtt_client(
     tx_buffer: &mut [u8],
 ) -> Result<(), ()> {
     let mut socket = TcpSocket::new(stack, rx_buffer, tx_buffer);
-    socket.set_timeout(Some(Duration::from_secs(60)));
+    socket.set_timeout(Some(MQTT_CONNECTING_TIMEOUT));
 
     let broker_addr = resolve_host(stack, mqtt_config.host.as_str()).await?;
 
@@ -95,8 +99,8 @@ async fn run_mqtt_client(
     #[cfg(feature = "log")]
     println!("mqtt: TCP socket connected");
 
-    let transport = TcpTransport::new(socket, Duration::from_secs(30));
-    let mut options = MqttOptions::new(device_id).with_keep_alive(Duration::from_secs(15));
+    let transport = TcpTransport::new(socket, MQTT_SOCKET_TIMEOUT);
+    let mut options = MqttOptions::new(device_id).with_keep_alive(MQTT_KEEP_ALIVE);
     if !mqtt_config.username.is_empty() {
         options = options.with_credentials(
             mqtt_config.username.as_str(),

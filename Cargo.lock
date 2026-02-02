@@ -1290,7 +1290,7 @@ dependencies = [
  "heapless 0.8.0",
  "myrtio-light-composer",
  "myrtio-light-factory-page",
- "myrtio-mqtt 0.2.0",
+ "myrtio-mqtt",
  "myrtio-mqtt-homeassistant",
  "serde",
  "serde-json-core",
@@ -1317,24 +1317,9 @@ version = "0.0.0"
 
 [[package]]
 name = "myrtio-mqtt"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3828735611d111ec2f5e325a6b267e6b4f0478c8d6142a193a54c893de2c7ac"
-dependencies = [
- "embassy-futures",
- "embassy-net",
- "embassy-sync 0.7.2",
- "embassy-time",
- "embedded-hal 1.0.0",
- "embedded-hal-async",
- "embedded-io-async 0.6.1",
- "futures",
- "heapless 0.9.2",
-]
-
-[[package]]
-name = "myrtio-mqtt"
 version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09b659041c91c27a4ff9e73631b03fe2852fef66c9807ddaa161051f72da4923"
 dependencies = [
  "embassy-futures",
  "embassy-net",
@@ -1349,15 +1334,15 @@ dependencies = [
 
 [[package]]
 name = "myrtio-mqtt-homeassistant"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7671c7a9b027b441e2bca1a236688e91e4ab598cfce01ccc8d8812a733aaad6"
+checksum = "5d56c6886d75ccfb676260edf9395f7f88ef9c0da243be7d5ce0519c3c41661a"
 dependencies = [
  "const-builder",
  "embassy-futures",
  "embassy-time",
  "heapless 0.8.0",
- "myrtio-mqtt 0.1.2",
+ "myrtio-mqtt",
  "serde",
  "serde-json-core",
 ]
@@ -2047,7 +2032,3 @@ dependencies = [
  "quote",
  "syn 2.0.114",
 ]
-
-[[patch.unused]]
-name = "myrtio-mqtt"
-version = "0.2.0"

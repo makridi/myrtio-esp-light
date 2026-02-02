@@ -18,8 +18,8 @@ path = "src/bin/factory.rs"
 myrtio-light-factory-page = { path = "factory-page" }
 
 myrtio-light-composer = "0.6.4"
-myrtio-mqtt = { path = "../mqtt" }
-myrtio-mqtt-homeassistant = "0.1.2"
+myrtio-mqtt = "0.2.0"
+myrtio-mqtt-homeassistant = "0.2.0"
 
 esp-bootloader-esp-idf = { version = "0.4.0", features = ["esp32"] }
 esp-hal = { version = "1.0.0", features = ["esp32", "unstable"] }
@@ -133,6 +133,3 @@ redundant_clone = "warn"
 debug_assert_with_mut_call = "warn"
 unused_peekable = "warn"
 large_stack_arrays = "allow"
-
-[patch.crates-io]
-myrtio-mqtt = { path = "../myrtio-mqtt" }

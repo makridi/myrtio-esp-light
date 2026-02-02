@@ -73,7 +73,7 @@ pub async fn wifi_connection_task(
         // Wait until we're no longer connected
         if esp_radio::wifi::sta_state() == WifiStaState::Connected {
             controller.wait_for_event(WifiEvent::StaDisconnected).await;
-            Timer::after(Duration::from_millis(2000)).await;
+            Timer::after(Duration::from_millis(500)).await;
         }
         if !matches!(controller.is_started(), Ok(true)) {
             let client_config = if password.is_empty() {
@@ -95,7 +95,7 @@ pub async fn wifi_connection_task(
         if let Err(_e) = controller.connect_async().await {
             #[cfg(feature = "log")]
             println!("network: error connecting: {:?}", _e);
-            Timer::after(Duration::from_millis(5000)).await;
+            Timer::after(Duration::from_millis(1000)).await;
         }
     }
 }
