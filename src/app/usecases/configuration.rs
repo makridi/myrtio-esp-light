@@ -1,6 +1,3 @@
-#[cfg(feature = "log")]
-use esp_println::println;
-
 use crate::{
     config::{DeviceConfig, LightConfig},
     domain::{

@@ -1,7 +1,7 @@
 use embassy_executor::Spawner;
 use embassy_net::{IpAddress, Stack, dns::DnsQueryType, tcp::TcpSocket};
 use embassy_sync::channel::Channel;
-use embassy_time::Duration;
+use embassy_time::{Duration, Instant, Timer};
 #[cfg(feature = "log")]
 use esp_println::println;
 use heapless::String;
@@ -21,8 +21,11 @@ const MQTT_MAX_TOPICS: usize = 8;
 const MQTT_BUF_SIZE: usize = 2048;
 const MQTT_CONNECTING_TIMEOUT: Duration = Duration::from_secs(15);
 const MQTT_KEEP_ALIVE: Duration = Duration::from_secs(15);
-const MQTT_RECONNECT_TIMEOUT: Duration = Duration::from_secs(1);
-const MQTT_SOCKET_TIMEOUT: Duration = Duration::from_secs(15);
+const MQTT_RECONNECT_MIN_SECS: u64 = 3;
+const MQTT_RECONNECT_MAX_SECS: u64 = 30;
+const MQTT_RECONNECT_RESET_AFTER_SECS: u64 = 60;
+// Must be higher than keep-alive to avoid spurious timeouts in poll()
+const MQTT_SOCKET_TIMEOUT: Duration = Duration::from_secs(60);
 
 static PUBLISH_CHANNEL: PublishRequestChannel<'static, MQTT_OUTBOX_DEPTH> =
     Channel::new();
@@ -52,8 +55,15 @@ pub async fn mqtt_client_task(
     let device_id = mk_static!(String<32>, config::device_id());
     #[cfg(feature = "log")]
     println!("mqtt: device id: {}", device_id);
+    let mut retry_count: u32 = 0;
+    let mut connect_attempts: u32 = 0;
+    let mut runtime_errors: u32 = 0;
     loop {
-        if let Err(_e) = run_mqtt_client(
+        connect_attempts = connect_attempts.wrapping_add(1);
+        #[cfg(feature = "log")]
+        println!("mqtt: connect attempt {}", connect_attempts);
+        let started_at = Instant::now();
+        let result = run_mqtt_client(
             stack,
             module,
             &mqtt_config,
@@ -62,10 +72,32 @@ pub async fn mqtt_client_task(
             &mut tx_buffer,
         )
         .await
-        {
+        ;
+        if result.is_err() {
+            let connected_for = started_at.elapsed();
+            runtime_errors = runtime_errors.wrapping_add(1);
             #[cfg(feature = "log")]
-            println!("mqtt: connection lost, reconnecting in 1s...");
-            embassy_time::Timer::after(MQTT_RECONNECT_TIMEOUT).await;
+            println!(
+                "mqtt: runtime error (count={}, connected_for={}s, link_up={}, has_ip={})",
+                runtime_errors,
+                connected_for.as_secs(),
+                stack.is_link_up(),
+                stack.config_v4().is_some()
+            );
+            if connected_for >= Duration::from_secs(MQTT_RECONNECT_RESET_AFTER_SECS) {
+                retry_count = 0;
+            } else {
+                retry_count = retry_count.saturating_add(1);
+            }
+            let delay_secs = backoff_delay_secs(retry_count);
+            #[cfg(feature = "log")]
+            println!(
+                "mqtt: connection lost, reconnecting in {}s (retry={})...",
+                delay_secs, retry_count
+            );
+            Timer::after(Duration::from_secs(delay_secs)).await;
+        } else {
+            retry_count = 0;
         }
     }
 }
@@ -78,6 +110,7 @@ async fn run_mqtt_client(
     rx_buffer: &mut [u8],
     tx_buffer: &mut [u8],
 ) -> Result<(), ()> {
+    wait_for_network_ready(stack).await;
     let mut socket = TcpSocket::new(stack, rx_buffer, tx_buffer);
     socket.set_timeout(Some(MQTT_CONNECTING_TIMEOUT));
 
@@ -126,6 +159,28 @@ async fn run_mqtt_client(
     })
 }
 
+async fn wait_for_network_ready(stack: Stack<'static>) {
+    #[cfg(feature = "log")]
+    println!("mqtt: waiting for network link");
+    loop {
+        if stack.is_link_up() {
+            break;
+        }
+        Timer::after(Duration::from_millis(200)).await;
+    }
+
+    #[cfg(feature = "log")]
+    println!("mqtt: link is up, waiting for DHCP");
+    loop {
+        if stack.config_v4().is_some() {
+            break;
+        }
+        Timer::after(Duration::from_millis(200)).await;
+    }
+    #[cfg(feature = "log")]
+    println!("mqtt: DHCP is ready");
+}
+
 /// Resolves a hostname to an IP address
 async fn resolve_host(stack: Stack<'static>, host: &str) -> Result<IpAddress, ()> {
     if let Ok(ip) = host.parse::<embassy_net::Ipv4Address>() {
@@ -137,4 +192,13 @@ async fn resolve_host(stack: Stack<'static>, host: &str) -> Result<IpAddress, ()
     };
 
     addresses.first().copied().ok_or(())
+}
+
+fn backoff_delay_secs(retry_count: u32) -> u64 {
+    if retry_count == 0 {
+        return MQTT_RECONNECT_MIN_SECS;
+    }
+    let shift = retry_count.saturating_sub(1).min(5);
+    let secs = MQTT_RECONNECT_MIN_SECS.saturating_mul(1u64 << shift);
+    secs.min(MQTT_RECONNECT_MAX_SECS)
 }
