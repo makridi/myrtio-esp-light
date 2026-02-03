@@ -1,4 +1,5 @@
 use embassy_executor::Spawner;
+use embassy_futures::select::{select, Either};
 use embassy_net::{DhcpConfig, Runner, Stack, StackResources};
 use embassy_time::{Duration, Instant, Timer};
 use esp_hal::peripherals::WIFI;
@@ -26,6 +27,7 @@ const MAX_NETWORK_CONNECTIONS: usize = 6;
 const WIFI_RECONNECT_MIN_SECS: u64 = 1;
 const WIFI_RECONNECT_MAX_SECS: u64 = 30;
 const WIFI_RECONNECT_RESET_AFTER_SECS: u64 = 60;
+const WIFI_STATUS_LOG_SECS: u64 = 30;
 
 /// Type alias for the hostname
 pub type Hostname = heapless::String<MAX_HOSTNAME_LEN>;
@@ -79,9 +81,46 @@ pub async fn wifi_connection_task(
     let mut last_connected_at: Option<Instant> = None;
 
     loop {
-        // Wait until we're no longer connected
+        // Wait until we're no longer connected (or emit periodic status)
         if esp_radio::wifi::sta_state() == WifiStaState::Connected {
-            controller.wait_for_event(WifiEvent::StaDisconnected).await;
+            let event_fut = controller.wait_for_events(
+                WifiEvent::StaDisconnected | WifiEvent::StaBeaconTimeout | WifiEvent::StaStop,
+                true,
+            );
+            let timer_fut = Timer::after(Duration::from_secs(WIFI_STATUS_LOG_SECS));
+            match select(event_fut, timer_fut).await {
+                Either::First(events) => {
+                    if events.contains(WifiEvent::StaBeaconTimeout) {
+                        #[cfg(feature = "log")]
+                        println!("network: beacon timeout");
+                        let _ = controller.disconnect_async().await;
+                    }
+                }
+                Either::Second(()) => {
+                    #[cfg(feature = "log")]
+                    {
+                        println!(
+                            "network: status sta_state={:?} link_up={} has_ip={}",
+                            esp_radio::wifi::sta_state(),
+                            stack.is_link_up(),
+                            stack.config_v4().is_some()
+                        );
+                        match controller.rssi() {
+                            Ok(rssi) => println!("network: rssi={} dBm", rssi),
+                            Err(_e) => {
+                                println!("network: rssi read failed: {:?}", _e)
+                            }
+                        }
+                        if let Some(config) = stack.config_v4() {
+                            println!(
+                                "network: dhcp config ip={:?} gateway={:?} dns={:?}",
+                                config.address, config.gateway, config.dns_servers
+                            );
+                        }
+                    }
+                    continue;
+                }
+            }
             disconnects = disconnects.wrapping_add(1);
             let connected_for = last_connected_at
                 .map(|instant| instant.elapsed())
